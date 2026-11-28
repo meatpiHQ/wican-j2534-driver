@@ -23,6 +23,15 @@ and "USB device class" to CDC serial (COM port) or CDC-NCM (network),
 submit (the device restarts), and plug it into this PC. In COM port
 mode the driver finds the WiCAN's port automatically.
 
+If you chose Bluetooth LE: open "WiCAN J2534 Configurator" from the Start
+menu and go in this order. Prepare WiCAN for Bluetooth (it switches the
+WiCAN's Bluetooth and J2534 server on, the WiCAN restarts), then Pair
+device (the passkey is the WiCAN's own, 123456 unless you changed it),
+then Save settings. Bluetooth is the slow connection: use it to read and
+clear fault codes, and the USB cable or WiFi to reprogram a control
+unit. The configurator runs on the .NET Desktop Runtime 10 or later
+(x64); Windows offers the download when it is missing.
+
 To change the connection the driver uses (e.g. after switching from USB
 to WiFi), simply re-run this installer: it remembers your current
 setting. Power users can override per-session with the WICAN_J2534_HOST,

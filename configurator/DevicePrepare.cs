@@ -11,6 +11,18 @@ internal static class DevicePrepare
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>What Prepare changes on the WiCAN, in the words the window shows before it does
+    /// it. The third line is a setting that other Bluetooth apps feel: it is said, not hidden.</summary>
+    public const string WhatChanges =
+        "This changes three settings on the WiCAN and restarts it:"
+        + "\r\n\r\n  1. Bluetooth is switched on."
+        + "\r\n  2. The J2534 server is switched on."
+        + "\r\n  3. \"Ask for the pairing at the connect\" is switched off. Windows pairs reliably only "
+        + "that way. A phone app then pairs when it first reads or writes, as most do; an app written "
+        + "for firmware 4.x that waits for the WiCAN to ask may need the pairing started from the "
+        + "phone's Bluetooth settings."
+        + "\r\n\r\nAll three can be changed back on the WiCAN's web page.";
+
     public static async Task<string> EnableBluetoothAsync(string host, CancellationToken token)
     {
         string trimmed = J2534Registry.RequireHost(host);
@@ -45,17 +57,28 @@ internal static class DevicePrepare
 
             if (!reboot)
             {
-                return "The WiCAN accepted the settings and did not reboot (they were already stored). "
-                    + "Scan and pair. FFF5 and FFF6 appear only while Bluetooth is up.";
+                return "Bluetooth and the J2534 server were already on: the WiCAN did not restart. "
+                    + "Now pair it (Pair device).";
             }
 
-            return "The WiCAN is rebooting. FFF5 and FFF6 appear only after that reboot. Then scan and pair.";
+            return "The WiCAN is restarting with Bluetooth and its J2534 server on. Wait until it is back "
+                + "(about 15 seconds), then pair it (Pair device). A pairing made before this restart does "
+                + "not count: pair again.";
         }
         catch (TaskCanceledException) when (!token.IsCancellationRequested)
         {
-            throw new InvalidOperationException("The request timed out after 5 seconds.");
+            throw new InvalidOperationException(NoAnswer(trimmed));
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new InvalidOperationException(NoAnswer(trimmed) + Environment.NewLine + ex.Message, ex);
         }
     }
+
+    private static string NoAnswer(string host)
+        => "The WiCAN did not answer at http://" + host + "/. Prepare reaches it over Wi-Fi or USB, not "
+            + "over Bluetooth: is this PC on the WiCAN's own Wi-Fi (192.168.80.1) or on the same network, "
+            + "and is the address right?";
 
     private static async Task PutSettingAsync(HttpClient http, string url, Action<JsonObject> edit, CancellationToken token)
     {

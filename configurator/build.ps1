@@ -9,7 +9,7 @@ $ProjectFile = Join-Path $ProjectRoot "wican-j2534-configurator.csproj"
 $Dist = Join-Path $ProjectRoot "dist"
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-    throw "The .NET SDK was not found. Install the .NET 9 SDK and retry."
+    throw "The .NET SDK was not found. Install the .NET 10 SDK and retry."
 }
 
 Write-Host "Publishing WiCAN J2534 Configurator (framework-dependent single-file)..."
@@ -18,7 +18,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE."
 }
 
-$PublishDir = Join-Path $ProjectRoot "bin\$Configuration\net9.0-windows10.0.19041.0\win-x64\publish"
+$PublishDir = Join-Path $ProjectRoot "bin\$Configuration\net10.0-windows10.0.19041.0\win-x64\publish"
 $Exe = Join-Path $PublishDir "wican-j2534-configurator.exe"
 if (-not (Test-Path $Exe)) {
     throw "Published executable not found at $Exe"

@@ -120,12 +120,14 @@ internal sealed class MainForm : Form
         connectionLayout.Controls.Add(_blePanel);
         connection.Controls.Add(connectionLayout);
 
+        // the action buttons at the right, Save settings outermost
         var actions = new FlowLayoutPanel
         {
-            FlowDirection = FlowDirection.LeftToRight,
+            FlowDirection = FlowDirection.RightToLeft,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
+            Dock = DockStyle.Fill,
             Padding = new Padding(0, 8, 0, 8)
         };
         actions.Controls.AddRange(new Control[] { _save, _prepare });
@@ -330,7 +332,17 @@ internal sealed class MainForm : Form
 
     private async Task PrepareDevice()
     {
-        string host = _host.Text.Trim();
+        // The Wi-Fi fields are hidden while Bluetooth is selected: the dialog shows the address
+        // Prepare will use, and what it changes on the WiCAN, before anything is sent.
+        string host;
+        using (var ask = new PrepareForm(_host.Text.Trim()))
+        {
+            if (ask.ShowDialog(this) != DialogResult.OK)
+                return;
+            host = ask.Host;
+        }
+
+        _host.Text = host;
         _activity.Text = "Contacting http://" + host + "/ ...";
         string message = await DevicePrepare.EnableBluetoothAsync(host, _lifetime.Token);
         if (IsDisposed)
@@ -355,8 +367,10 @@ internal sealed class MainForm : Form
             _scanList.Items.Add($"{device.Address}    {device.Name}");
 
         _activity.Text = devices.Count == 0
-            ? "No WiCAN Bluetooth devices found. Prepare the WiCAN for Bluetooth, wait for the reboot, then scan again."
-            : $"Found {devices.Count} WiCAN device(s). Select one, or pair it.";
+            ? "No WiCAN was seen. Its Bluetooth must be on (Prepare WiCAN for Bluetooth, then wait for the "
+                + "restart), and no phone may be connected to it. Then scan again."
+            : $"Found {devices.Count} WiCAN device(s). Select one; if it is not paired with this PC yet, "
+                + "click Pair device.";
         _ble.Checked = true;
         UpdateTransportUi();
     }
@@ -385,12 +399,14 @@ internal sealed class MainForm : Form
         }
     }
 
+    // At least as wide as asked for, wider when the text needs it: at 150 % display scaling
+    // a fixed 230 pixels cut "Prepare WiCAN for Bluetooth" down to "Prepare WiCAN for".
     private static Button ActionButton(string text, int width) => new()
     {
         Text = text,
-        Width = width,
-        Height = 32,
-        AutoSize = false,
+        MinimumSize = new Size(width, 32),
+        AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink,
         Margin = new Padding(0, 0, 8, 4),
         UseVisualStyleBackColor = true
     };

@@ -15,8 +15,13 @@
 ;   6. shows the disclaimer (..\DISCLAIMER.txt, "use at your own risk") on
 ;      the wizard's licence page, which the user must accept to go on, and
 ;      installs it next to the DLL with the licence (..\LICENSE, GPL-3.0)
+;   7. installs the WiCAN J2534 Configurator (..\configurator: it prepares a
+;      WiCAN for Bluetooth, pairs it and saves its address) with a Start
+;      Menu shortcut, on 64-bit Windows, and offers to open it on the last
+;      page when Bluetooth LE was chosen
 ;
-; Build with build_installer.ps1 (or:  iscc /DDllPath=<path-to-dll> this-file).
+; Build with build_installer.ps1 (or:  iscc /DDllPath=<path-to-dll>
+; /DConfiguratorDir=<folder with the configurator's three files> this-file).
 ; Re-running the installer is the supported way to change Host/Port: it
 ; pre-selects the transport from the current registry values.
 
@@ -25,6 +30,10 @@
 #endif
 #ifndef AppVersion
   #define AppVersion "1.0.0"
+#endif
+; what ..\configurator\build.ps1 leaves in its dist folder
+#ifndef ConfiguratorDir
+  #define ConfiguratorDir "..\configurator\dist"
 #endif
 
 [Setup]
@@ -64,6 +73,12 @@ Source: "..\DISCLAIMER.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 ; Rendered from ..\USER_MANUAL.md by build_installer.ps1 (node + Edge headless)
 Source: "Output\USER_MANUAL.pdf"; DestDir: "{app}"; Flags: ignoreversion
+; The configurator: the three files it consists of. A 64-bit program, so
+; not on 32-bit Windows. It runs on the .NET Desktop Runtime 10 or later
+; (x64); Windows offers the download when the program starts without one.
+Source: "{#ConfiguratorDir}\wican-j2534-configurator.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsWin64
+Source: "{#ConfiguratorDir}\Microsoft.Windows.SDK.NET.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsWin64
+Source: "{#ConfiguratorDir}\WinRT.Runtime.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsWin64
 
 [Dirs]
 ; the driver's log folder (1.4): the DLL writes wican_j2534.log there from
@@ -73,6 +88,13 @@ Name: "{commondocs}\WiCAN"; Permissions: users-modify
 [Icons]
 Name: "{autoprograms}\WiCAN J2534 driver log"; Filename: "{commondocs}\WiCAN"; Comment: "The driver's log: every message sent to the ECU and received from it"
 Name: "{autoprograms}\WiCAN J2534 user manual"; Filename: "{app}\USER_MANUAL.pdf"
+Name: "{autoprograms}\WiCAN J2534 Configurator"; Filename: "{app}\wican-j2534-configurator.exe"; Comment: "Prepare and pair a WiCAN for J2534 over Bluetooth, or set its Wi-Fi address"; Check: IsWin64
+
+[Run]
+; Bluetooth LE was chosen: the next steps are in the configurator (prepare
+; the WiCAN, pair it, save). Offered on the last page. shellexec: the
+; program asks for administrator rights by itself.
+Filename: "{app}\wican-j2534-configurator.exe"; Description: "Open the WiCAN J2534 Configurator now, to prepare and pair the WiCAN for Bluetooth"; Flags: postinstall nowait skipifsilent shellexec; Check: BluetoothChosen
 
 [Registry]
 ; ---- 32-bit view (WOW6432Node on 64-bit Windows): what 32-bit tools read.
@@ -135,7 +157,7 @@ begin
   TransportPage.Add('USB cable, COM port (found automatically): on the WiCAN set Connector role = Device, USB device class = CDC serial');
   TransportPage.Add('WiCAN WiFi hotspot - this PC joins the WiCAN''s own WiFi network (192.168.80.1)');
   TransportPage.Add('Other - the WiCAN is on my WiFi/LAN, I''ll enter its IP address');
-  TransportPage.Add('Bluetooth LE - pair the WiCAN in the WiCAN J2534 Configurator; the driver uses that paired device');
+  TransportPage.Add('Bluetooth LE (slow: to read and clear fault codes, not to reprogram): the WiCAN is prepared and paired in the WiCAN J2534 Configurator, which is installed with this driver');
   TransportPage.SelectedValueIndex := 0;
 
   HostPage := CreateInputQueryPage(TransportPage.ID,
@@ -171,6 +193,13 @@ begin
         HostPage.Values[1] := IntToStr(ExistingPort);
     end;
   end;
+end;
+
+{ The last page offers the configurator when Bluetooth LE was chosen and
+  the program was installed (64-bit Windows). }
+function BluetoothChosen: Boolean;
+begin
+  Result := IsWin64 and (TransportPage.SelectedValueIndex = 4);
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;

@@ -6,8 +6,9 @@ internal sealed class PairingForm : Form
 {
     private readonly TextBox _passkey = new()
     {
-        Width = 140,
-        PlaceholderText = "Optional 6-digit PIN"
+        Width = 100,
+        MaxLength = 6,
+        Text = BleDiscovery.DefaultPasskey
     };
     private readonly ListBox _scanList = new() { Width = 460, Height = 180 };
     private readonly NumericUpDown _scanSeconds = new()
@@ -37,7 +38,10 @@ internal sealed class PairingForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(520, 400);
+        // as high as its content: a fixed 520 x 400 lost the two buttons below the lower edge
+        // at 150 % display scaling
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Font = new Font("Segoe UI", 9F);
         ShowInTaskbar = false;
 
@@ -69,29 +73,35 @@ internal sealed class PairingForm : Form
             AutoSize = true,
             WrapContents = false
         };
-        pinRow.Controls.Add(new Label { Text = "Passkey", AutoSize = true, Padding = new Padding(0, 6, 8, 0) });
+        pinRow.Controls.Add(new Label { Text = "WiCAN passkey", AutoSize = true, Padding = new Padding(0, 6, 8, 0) });
         pinRow.Controls.Add(_passkey);
 
+        // the action buttons at the right, Close outermost
         var buttons = new FlowLayoutPanel
         {
-            FlowDirection = FlowDirection.LeftToRight,
+            FlowDirection = FlowDirection.RightToLeft,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
-            Padding = new Padding(0, 4, 0, 8)
+            Dock = DockStyle.Fill,
+            Padding = new Padding(0, 8, 0, 8)
         };
-        buttons.Controls.Add(pair);
         buttons.Controls.Add(close);
+        buttons.Controls.Add(pair);
 
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
             Padding = new Padding(16)
         };
         layout.Controls.Add(new Label
         {
-            Text = "Scan for a WiCAN, then pair it with Windows. The J2534 driver uses the paired device. A passkey is optional and is only sent if Windows asks for one.",
+            Text = "Scan for the WiCAN, then pair it with Windows. Pair after the WiCAN was prepared for "
+                + "Bluetooth: Windows remembers what the WiCAN offered at the pairing. A WiCAN that is paired "
+                + $"already is paired anew. The passkey is the WiCAN's own, {BleDiscovery.DefaultPasskey} unless "
+                + "you changed it on the WiCAN.",
             AutoSize = true,
             MaximumSize = new Size(480, 0)
         });
@@ -123,7 +133,8 @@ internal sealed class PairingForm : Form
             _scanList.Items.Add($"{device.Address}    {device.Name}");
 
         _status.Text = devices.Count == 0
-            ? "No WiCAN Bluetooth devices found. Prepare the WiCAN for Bluetooth, wait for the reboot, then scan again."
+            ? "No WiCAN was seen. Its Bluetooth must be on (Prepare WiCAN for Bluetooth, then wait for the "
+                + "restart), and no phone may be connected to it. Then scan again."
             : $"Found {devices.Count} device(s). Select one and click Pair selected.";
         if (_scanList.Items.Count > 0)
             _scanList.SelectedIndex = 0;
@@ -134,15 +145,32 @@ internal sealed class PairingForm : Form
         if (_scanList.SelectedIndex is < 0 || _scanList.SelectedIndex >= _devices.Count)
             throw new InvalidOperationException("Select a device from the scan list.");
 
+        string passkey = _passkey.Text.Trim();
+        if (passkey.Length != 6 || !passkey.All(char.IsAsciiDigit))
+        {
+            throw new InvalidOperationException(
+                "Enter the WiCAN's Bluetooth passkey: six digits, "
+                + $"{BleDiscovery.DefaultPasskey} unless you changed it on the WiCAN.");
+        }
+
         BleDevice device = _devices[_scanList.SelectedIndex];
-        string? passkey = string.IsNullOrWhiteSpace(_passkey.Text) ? null : _passkey.Text.Trim();
         _status.Text = $"Pairing {device.Name} ({device.Address})...";
-        await BleDiscovery.PairAsync(device.BluetoothAddress, passkey, _lifetime.Token);
+        PairResult result = await BleDiscovery.PairAsync(device.BluetoothAddress, passkey, _lifetime.Token);
         if (IsDisposed)
             return;
 
         PairedAddress = device.Address;
         PairedName = device.Name;
+        if (!result.J2534Ready)
+        {
+            string notReady = $"Paired {device.Name}, but it does not offer J2534 over Bluetooth yet: its J2534 "
+                + "server is off. Close this window, use Prepare WiCAN for Bluetooth, wait for the restart, "
+                + "then pair again.";
+            _status.Text = notReady;
+            MessageBox.Show(this, notReady, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         _status.Text = $"Paired {device.Name} ({device.Address}).";
         MessageBox.Show(this, $"Paired {device.Name}. Click Save settings in the main window to record it.", Text,
             MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -172,12 +200,14 @@ internal sealed class PairingForm : Form
         }
     }
 
+    // At least as wide as asked for, wider when the text needs it: at 150 % display scaling
+    // a fixed 230 pixels cut "Prepare WiCAN for Bluetooth" down to "Prepare WiCAN for".
     private static Button ActionButton(string text, int width) => new()
     {
         Text = text,
-        Width = width,
-        Height = 32,
-        AutoSize = false,
+        MinimumSize = new Size(width, 32),
+        AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink,
         Margin = new Padding(0, 0, 8, 4),
         UseVisualStyleBackColor = true
     };
