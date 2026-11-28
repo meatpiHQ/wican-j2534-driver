@@ -120,7 +120,7 @@ WriteMsgs/ReadMsgs.
   32-bit driver — the WiCAN DLL is 32-bit; keep that in mind for the
   registry (§5).
 - A way to connect the PC to the WiCAN (WiFi, USB, or a paired Bluetooth
-  LE link — §4).
+  LE link: §4).
 - A vehicle (or an ECU, or an ECU simulator: §9) on the WiCAN CAN bus.
 - Admin rights once, to import the driver registration.
 
@@ -164,7 +164,7 @@ Pick **one** transport. The only thing that changes downstream is the
 | **WiFi station** (shop LAN) | WiCAN joins your network | WiCAN's LAN IP (from your router / the Status screen) |
 | **USB cable, network** (most reliable) | On the WiCAN's USB page set "Connector role" to Device and "USB device class" to CDC-NCM, submit (it restarts), plug USB into the PC | **`192.168.82.1`** (the USB link) |
 | **USB cable, COM port** | On the WiCAN's USB page set "Connector role" to Device and "USB device class" to CDC serial, submit (it restarts), plug USB into the PC | *(no IP: a serial COM port, found automatically)* |
-| **Bluetooth LE** | Pair the WiCAN with this PC first. The driver does not pair. Enable the J2534 server and reboot so the device advertises FFF5 and FFF6. | *(no IP: registry `Transport` = `ble` and `BleAddress`, or `BleName` when the address is empty)* |
+| **Bluetooth LE** (slow: for reading and clearing faults, not for reprogramming) | On the WiCAN switch on Bluetooth and the J2534 server (it restarts). Only then pair the WiCAN with this PC: the driver does not pair, the WiCAN J2534 Configurator does | *(no IP: registry `Transport` = `ble` and `BleAddress`, or `BleName` when the address is empty)* |
 | **USB-Ethernet (host)** | A USB-Ethernet adapter on WiCAN's host port to your LAN | WiCAN's wired uplink IP |
 
 **USB-device (NCM) is the recommended path.** After setting NCM mode and
@@ -178,13 +178,50 @@ serves DHCP on the link — your PC gets `192.168.82.2`, WiCAN is
 
 Bluetooth LE carries the same bytes as TCP and the COM port, on
 characteristics FFF6 (PC to WiCAN) and FFF5 (WiCAN to PC). Those two
-exist only after `j2534_server` is enabled and the WiCAN has rebooted.
-The driver does not pair: pair the WiCAN with the WiCAN J2534 Configurator
-first, then set `BleAddress` to `AA:BB:CC:DD:EE:FF` (or `BleName` if you
-leave the address empty). If it is not paired or not in range, opening
-the device says so. The firmware's BLE HELLO takes about 200–300 ms, so
-a tool with a 50 ms UDS P2 may need `WriteWait` = 1 or a higher P2. That
-knob is the one in §5c; the driver does not change how writes are queued.
+exist only while `j2534_server` is enabled, and Windows remembers what a
+device offered when it was paired. So the order matters:
+
+1. On the WiCAN switch on Bluetooth and the J2534 server, and let it
+   restart.
+2. Pair the WiCAN with this PC, with the WiCAN's Bluetooth passkey
+   (123456 unless you changed it). The driver does not pair.
+3. Set `BleAddress` to `AA:BB:CC:DD:EE:FF` (or `BleName` if you leave
+   the address empty) and `Transport` to `ble`.
+
+The **WiCAN J2534 Configurator** does all three. The installer puts it
+into the Start menu (on 64-bit Windows), and offers to open it when you
+chose Bluetooth LE there. Its buttons, in the same order:
+
+1. **Prepare WiCAN for Bluetooth.** It asks for the WiCAN's address on
+   Wi-Fi or USB (this step does not go over Bluetooth), says what it
+   will change on the WiCAN, and the WiCAN restarts. One of the changes
+   is felt by phone apps too: the WiCAN no longer asks for the pairing
+   by itself when something connects (Windows pairs reliably only that
+   way). The dialog says so, and the setting can be put back on the
+   WiCAN's web page.
+2. **Pair device.** Scan, select the WiCAN, check the passkey, pair. A
+   WiCAN that is paired already is paired anew. If the window says the
+   WiCAN does not offer J2534 over Bluetooth yet, step 1 was left out:
+   do it, then pair again.
+3. **Save settings.**
+
+The configurator runs on the .NET Desktop Runtime 10 or later (x64);
+Windows offers the download when it is missing. It asks for
+administrator rights when it starts.
+
+If the PC was paired before step 1, opening the device says "The WiCAN
+does not offer J2534 over Bluetooth": pair it again (the configurator's
+Pair device does, or remove the WiCAN from the Bluetooth devices of
+Windows and pair anew).
+
+Bluetooth is the slow way. An answer takes about 225 ms where WiFi and
+USB take a few milliseconds (measured on Windows 11 with a WiCAN PRO),
+so it suits reading and clearing fault codes and reading data, and a
+tool with a 50 ms UDS P2 needs `WriteWait` = 1 or a higher P2 (the knob
+in §5c). **Do not reprogram an ECU over Bluetooth**: use the USB cable
+or WiFi. Opening takes 1 to 2 seconds. A second program cannot open the
+WiCAN while another one has it, and for up to about 20 seconds after
+that one closed (Windows keeps the link that long).
 
 ---
 
@@ -410,6 +447,13 @@ on the CAN bus (`tools/testbench/actors/pcan_reflash_ecu.py`, request
 | Connection over the shop LAN is refused | `allow_lan` is `false` (the safe default) — WiFi-STA / USB-Ethernet connections are dropped. Use AP/USB-device, or set `allow_lan=true` if you accept the exposure. |
 | Serial mode: "no WiCAN COM port found" | The WiCAN is not on this PC as a COM port. As shipped its USB port is in the Host role, and the PC then shows only the two COM ports of the board's USB bridge (the console and the OBD chip), which do not speak J2534. On the WiCAN's USB page set "Connector role" to Device and "USB device class" to CDC serial, submit and let it restart; look for "USB Serial Device (COMn)" in Device Manager (VID 16D0 PID 1263). |
 | Serial mode: COM port open failed | Another program has the port open (only one app at a time), or `ComPort` names the wrong port — set it to `auto`. |
+| Bluetooth: "Bluetooth is switched off on this PC" | Switch Bluetooth on in the Windows settings. |
+| Bluetooth: "The WiCAN is not paired with this PC" | Pair it with the WiCAN J2534 Configurator (the passkey is the WiCAN's, 123456 unless changed), and check `BleAddress`. |
+| Bluetooth: "The WiCAN is paired but does not answer" | It is out of range or without power, its Bluetooth is off, or a phone is connected to it (it serves one Bluetooth device at a time). |
+| Bluetooth: "The WiCAN does not offer J2534 over Bluetooth" | Its J2534 server is off: switch it on, it restarts. If it is on, the PC was paired before that: remove the WiCAN from the Bluetooth devices of Windows and pair it again. |
+| Bluetooth: "The WiCAN refused the paired link" | The WiCAN lost its side of the pairing (a reset to factory settings, a re-flash). Remove it from the Bluetooth devices of Windows and pair it again. |
+| Bluetooth: "Another program on this PC holds the WiCAN's Bluetooth connection" | Another J2534 tool has it, or had it until a moment ago: Windows keeps the link for up to about 20 seconds after a program closed. Close the other tool or wait, then open again. |
+| Bluetooth: answers are slow, a tool times out | An answer takes about 225 ms over Bluetooth. Raise the tool's timeout, set `WriteWait` = 1 (§5c), or use USB or WiFi. |
 | Reflash services rejected (`0x34/36/37` fail), or `PassThruWriteMsgs` answers `NotSupported (0x01)` now and then on a **raw CAN** channel with `GetLastError` "no error" | Firmware before 2026-10-27 had an ECU-flashing gate (`allow_reflash`, default off) that refused those services and, on raw CAN, read every frame as ISO-TP and refused ordinary frames of tools with their own framing (VW TP 2.0) whose byte at the service position was `0x34..0x37`. Update the firmware (the gate is gone, every write is forwarded) and the driver (1.5 explains every refusal in `GetLastError`); on old firmware turn "Allow ECU flashing" on for that work. |
 | Data looks wrong / cross-talk on the bus | An `autopid` group polling the same bus can interleave with the tester. Disable autopid while running J2534. |
 | Flow-Control column greyed out | You're on a **CAN** channel; flow control is ISO15765-only. Connect an ISO15765 channel for ISO-TP. |

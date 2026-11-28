@@ -108,8 +108,10 @@ int wican_ble_open(const char *address, const char *name, char *err, int err_len
     }
     return 0;
 }
+void wican_ble_set_log(void (*line)(const char *text)) { (void)line; }
 void wican_ble_shutdown(void) {}
 void wican_ble_close(void) {}
+void wican_ble_process_exit(void) {}
 int wican_ble_read(unsigned char *b, int n) { (void)b; (void)n; return 0; }
 int wican_ble_write(const unsigned char *b, int n) { (void)b; (void)n; return 0; }
 #endif
@@ -795,22 +797,37 @@ static int is_com_name(const char *s)
            (s[2]=='M'||s[2]=='m') && s[3] >= '0' && s[3] <= '9';
 }
 
-/* "AA:BB:CC:DD:EE:FF" or the same with dashes. Anything else that
- * WICAN_J2534_BLE holds is an advertised name. */
-static int looks_like_ble_addr(const char *s)
+/* "AA:BB:CC:DD:EE:FF" or the same with dashes: two hex digits six times,
+ * one separator throughout. Anything else that WICAN_J2534_BLE holds is
+ * an advertised name. The Bluetooth transport parses with this too
+ * (wican_ble.h), so the two files cannot disagree on what an address is. */
+int wican_ble_parse_address(const char *s, unsigned long long *out)
 {
-    unsigned v[6];
-    char sep[5];
+    unsigned long long v = 0;
     int i;
     if (!s || strlen(s) != 17) return 0;
-    if (sscanf(s, "%2x%c%2x%c%2x%c%2x%c%2x%c%2x",
-               &v[0], &sep[0], &v[1], &sep[1], &v[2], &sep[2],
-               &v[3], &sep[3], &v[4], &sep[4], &v[5]) != 11)
-        return 0;
-    if (sep[0] != ':' && sep[0] != '-') return 0;
-    for (i = 1; i < 5; i++) if (sep[i] != sep[0]) return 0;
-    for (i = 0; i < 6; i++) if (v[i] > 0xFF) return 0;
+    for (i = 0; i < 17; i++) {
+        char c = s[i];
+        int d;
+        if (i % 3 == 2) {
+            if ((c != ':' && c != '-') || c != s[2]) return 0;
+            continue;
+        }
+        d = (c >= '0' && c <= '9') ? c - '0'
+          : (c >= 'a' && c <= 'f') ? c - 'a' + 10
+          : (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
+        if (d < 0) return 0;
+        v = (v << 4) | (unsigned)d;
+    }
+    if (out) *out = v;
     return 1;
+}
+
+/* what the Bluetooth transport has to say (each step of an open, a
+ * dropped link, a failed write): into the driver's log */
+static void ble_log(const char *text)
+{
+    log_line("ble: %s", text);
 }
 
 static void resolve_target(target_t *t)
@@ -866,7 +883,7 @@ static void resolve_target(target_t *t)
     if ((e = getenv("WICAN_J2534_BLE")) && e[0] && !getenv("WICAN_J2534_COM")) {
         /* Forces BLE and clears serial. COM, applied next, stays stronger. */
         t->serial = 0; t->ble = 1;
-        if (looks_like_ble_addr(e)) {
+        if (wican_ble_parse_address(e, NULL)) {
             strncpy(t->ble_addr, e, sizeof(t->ble_addr)-1); t->ble_addr[sizeof(t->ble_addr)-1]=0;
             t->ble_name[0] = 0;
         } else {
@@ -949,6 +966,7 @@ J2534_API PassThruOpen(const void *pName, unsigned long *pDeviceID)
         char berr[256];
         const char *who = tgt.ble_addr[0] ? tgt.ble_addr
                           : tgt.ble_name[0] ? tgt.ble_name : "(none)";
+        wican_ble_set_log(ble_log);
         if (!wican_ble_open(tgt.ble_addr, tgt.ble_name, berr, (int)sizeof(berr))) {
             set_err(berr[0] ? berr : "BLE connect failed");
             log_line("PassThruOpen: ble %s: %s", who, g_last_error);
@@ -1738,7 +1756,16 @@ J2534_API PassThruGetLastError(char *pErrorDescription)
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
 {
-    (void)h;(void)r;
-    if (reason==DLL_PROCESS_DETACH) { if (g_open) PassThruClose(0); log_close(); }
+    (void)h;
+    if (reason==DLL_PROCESS_DETACH) {
+        /* r set: the process is ending and Windows has ended the other
+         * threads already. The Bluetooth transport's worker is one of
+         * them, so the close below must not wait for it (an application
+         * that left without PassThruClose stayed in the task list for
+         * ever, 2026-11-29). */
+        if (r) wican_ble_process_exit();
+        if (g_open) PassThruClose(0);
+        log_close();
+    }
     return TRUE;
 }

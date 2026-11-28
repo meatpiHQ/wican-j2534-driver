@@ -19,8 +19,8 @@ set_target_properties(wican_j2534 PROPERTIES PREFIX "" OUTPUT_NAME "wican_j2534"
 
 if(MSVC)
     enable_language(CXX)
-    target_sources(wican_j2534 PRIVATE wican_ble.cpp)
-    set_source_files_properties(wican_ble.cpp PROPERTIES
+    target_sources(wican_j2534 PRIVATE wican_ble.cpp wican_ble_open.cpp)
+    set_source_files_properties(wican_ble.cpp wican_ble_open.cpp PROPERTIES
         COMPILE_OPTIONS "/std:c++20")
     target_compile_definitions(wican_j2534 PRIVATE WICAN_HAVE_BLE=1)
     set_target_properties(wican_j2534 PROPERTIES

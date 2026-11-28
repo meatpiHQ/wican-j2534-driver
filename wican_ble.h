@@ -27,15 +27,33 @@
 extern "C" {
 #endif
 
-/* 1 on success. On failure err receives a sentence (may be empty). */
+/* Where the transport writes what each step of an open gave, a dropped
+ * link and a failed write: one call per line, no newline. The driver's
+ * log. NULL: nowhere. Set it before the first open. */
+void wican_ble_set_log(void (*line)(const char *text));
+
+/* "AA:BB:CC:DD:EE:FF", or the same with dashes, into the 48-bit address
+ * (the first octet is the highest byte). 1 when s is one, out may be
+ * NULL. Lives in wican_j2534.c: the build without Bluetooth needs it to
+ * tell an address from a name. */
+int wican_ble_parse_address(const char *s, unsigned long long *out);
+
+/* 1 on success. On failure err receives a sentence for the application
+ * (PassThruGetLastError), which names the cause and what to do. */
 int wican_ble_open(const char *address, const char *name, char *err, int err_len);
 
 /* The link is dead. Wakes a blocked wican_ble_read. Call this before
  * waiting for the reader thread. */
 void wican_ble_shutdown(void);
 
-/* Drops the WinRT objects. Call after the reader has stopped. */
+/* Drops the WinRT objects. Call after the reader has stopped. Waits for
+ * the worker 5 s at most. */
 void wican_ble_close(void);
+
+/* The process is ending (DllMain, DLL_PROCESS_DETACH with lpReserved
+ * set): the worker thread is gone already. After this nothing waits for
+ * it and no WinRT object is released. */
+void wican_ble_process_exit(void);
 
 /* Blocks until n bytes are in hand, or the link dies. 1 ok, 0 fail. */
 int wican_ble_read(unsigned char *b, int n);
