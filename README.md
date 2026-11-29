@@ -70,7 +70,7 @@ answers the flag `ERR_INVALID_MSG`. Driver 1.10 needs no change for it
 
 ## Versions
 
-- **1.11 (not released yet)**: Bluetooth LE is a third transport, beside
+- **1.11 (2026-11-30)**: Bluetooth LE is a third transport, beside
   TCP and USB serial, contributed by Elias Kotlyar. The bytes are the
   framed wire protocol this DLL already speaks (`wican_wire.h`, magic
   `0x4A35`): the PC writes them to FFF6 in pieces of up to 490 bytes,

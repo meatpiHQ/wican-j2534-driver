@@ -496,7 +496,7 @@ since 1.4, so a problem can be shown instead of described:
 - **Ports/IPs:** TCP **6809**; USB-device `192.168.82.1`, AP
   `192.168.80.1`. USB-serial: COM port, VID `16D0` PID `1263`.
 - **Version strings** (`PassThruReadVersion`): firmware `WiCAN v6`, DLL
-  `WiCAN J2534 1.10`, API `04.04`.
+  `WiCAN J2534 1.11`, API `04.04`.
 - **Driver log:** on by default (1.4) at
   `C:\Users\Public\Documents\WiCAN\wican_j2534.log` (Start Menu: "WiCAN
   J2534 driver log"), one line per call with every message's bytes in full
